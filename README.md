@@ -68,15 +68,18 @@ Default low-power UF2 build:
 Release package build:
 
 ```sh
-./scripts/package_release.sh Verified
+./scripts/package_release.sh
 ```
 
-Release package output:
+Release package output for firmware `4.0.0`
 
-- `build/releases/Verified/tinyenv_nrf_xiao_ble_Verified.uf2`: drag-and-drop UF2 for the stock XIAO nRF52840 bootloader.
-- `build/releases/Verified/tinyenv_nrf_xiao_ble_Verified.hex`: addressed image for SWD/debug-probe flashing.
-- `build/releases/Verified/tinyenv_nrf_xiao_ble_Verified_app_0x27000.bin`: raw application binary; flash at `0x27000`.
-- `build/releases/Verified/SHA256SUMS.txt`: checksums for release attachments.
+- `build/releases/4.0.0/tinyenv_nrf_xiao_ble_4.0.0.uf2`: standard UF2 for the stock XIAO nRF52840 bootloader.
+- `build/releases/4.0.0/tinyenv_nrf_xiao_ble_4.0.0_mmws_compatible.uf2`: UF2 with sharing enabled by default.
+- `build/releases/4.0.0/tinyenv_nrf_xiao_ble_4.0.0.hex`: addressed image for SWD/debug-probe flashing.
+- `build/releases/4.0.0/tinyenv_nrf_xiao_ble_4.0.0_app_0x27000.bin`: raw application binary for address `0x27000`.
+- `build/releases/4.0.0/SHA256SUMS.txt`: checksums for release attachments.
+
+See [firmware versioning](docs/versioning.md) and the [changelog](CHANGELOG.md).
 
 USB-CDC diagnostic UF2 build:
 
@@ -100,6 +103,25 @@ Notes:
 - `./scripts/build_uf2.sh --diag` remains accepted as a compatibility alias for `--diag-usb`.
 - Shell command `diag_dump` prints persisted diagnostic keys from `tinyenv/diag/*` when shell support is enabled.
 - The build script uses `ccache` by default. Set `CCACHE_DISABLE=1` to bypass cache.
+
+See [device serial numbers](docs/device-serials.md) for the TinyENV and WALL-Env formats.
+
+## Matter temperature sharing
+
+Both production UF2s use the same low-power configuration and device identity. Install the app UF2 with settings intact to preserve commissioning.
+
+| Firmware | Build command | UF2 |
+| --- | --- | --- |
+| Standard, sharing off by default | `scripts/build_uf2.sh` | `build/xiao_ble_uf2_app/zephyr/zephyr.uf2` |
+| Mini Matter Weather Station Compatible, sharing on by default | `scripts/build_uf2.sh --mmws-compatible` | `build/xiao_ble_uf2_mmws/zephyr/zephyr.uf2` |
+
+The compatible image automatically grants CASE peers on each commissioned fabric read and subscription access to Temperature Measurement on endpoint 1. The grant covers only that endpoint and cluster. Other attributes such as the device name require separate access.
+
+For a runtime override, install USB or UART diagnostic firmware with settings intact. Diagnostic firmware leaves the existing sharing grants in place. Run `temp_share` to list local fabric indices and sharing status, then run `temp_share on <fabric-index>` or `temp_share off <fabric-index>`. A successful command persists across reboots and either production image. The `off` command removes entries with the exact temperature-sharing scope on the selected fabric. Other ACL entries are preserved. Reinstall either production UF2 for low-power operation.
+
+The standard image removes tracked, profile-created grants. Explicit serial choices and independently configured grants survive a profile switch. Earlier experimental compatible images recorded no ACL entry index, so their grants are preserved on upgrade. Use `temp_share off <fabric-index>` once on a diagnostic image if you want to clear an earlier grant.
+
+Run `scripts/package_release.sh [label]` to build and package both production UF2s. Use `--no-build` when both profiles are already built for the firmware version in `VERSION`.
 
 ## Repository Layout
 
