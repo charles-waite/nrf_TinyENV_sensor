@@ -27,6 +27,10 @@ BUILD_PROFILE="prod"
 case "${1:-}" in
   "")
     ;;
+  "--mmws-compatible")
+    BUILD_PROFILE="mmws_compatible"
+    shift
+    ;;
   "--diag"|"--diag-usb"|"--diag_usb")
     BUILD_PROFILE="diag_usb"
     shift
@@ -36,18 +40,23 @@ case "${1:-}" in
     shift
     ;;
   *)
-    echo "Usage: $0 [--diag-usb|--diag_usb|--diag-uart]" >&2
+    echo "Usage: $0 [--mmws-compatible|--diag-usb|--diag-uart]" >&2
     exit 2
     ;;
 esac
 
 if [[ "$#" -gt 0 ]]; then
-  echo "Usage: $0 [--diag-usb|--diag_usb|--diag-uart]" >&2
+  echo "Usage: $0 [--mmws-compatible|--diag-usb|--diag-uart]" >&2
   exit 2
 fi
 
 DTC_OVERLAY_FILE=""
 case "${BUILD_PROFILE}" in
+  "mmws_compatible")
+    BUILD_DIR="${ROOT_DIR}/build/xiao_ble_uf2_mmws"
+    CACHE_DIR="${ROOT_DIR}/build/zephyr-cache-mmws"
+    EXTRA_CONF_FILE="config/app/prj_uf2.conf;config/app/prj_lowpower.conf;config/app/prj_mmws_compatible.conf"
+    ;;
   "diag_usb")
     BUILD_DIR="${ROOT_DIR}/build/xiao_ble_uf2_diag_usb"
     CACHE_DIR="${ROOT_DIR}/build/zephyr-cache-diag-usb"

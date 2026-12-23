@@ -17,6 +17,8 @@ struct device;
 
 class AppTask {
 public:
+	static constexpr chip::EndpointId kTemperatureSensorEndpointId = 1;
+
 	static AppTask &Instance()
 	{
 		static AppTask sAppTask;

@@ -13,13 +13,10 @@
 #include <platform/nrfconnect/DeviceInstanceInfoProviderImpl.h>
 
 #include <hal/nrf_ficr.h>
-#include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 
 #include <cstdio>
 #include <cstring>
-
-LOG_MODULE_DECLARE(app, CONFIG_CHIP_APP_LOG_LEVEL);
 
 namespace
 {
@@ -77,12 +74,21 @@ TinyEnvDeviceInstanceInfoProvider &RuntimeDeviceInstanceInfoProvider()
 
 CHIP_ERROR TinyEnvGetRuntimeSerialNumber(char *buf, size_t bufSize)
 {
-	const int written = std::snprintf(buf, bufSize, "TINYENV-NRF-%08lX%08lX",
-					 static_cast<unsigned long>(nrf_ficr_deviceid_get(NRF_FICR, 1)),
-					 static_cast<unsigned long>(nrf_ficr_deviceid_get(NRF_FICR, 0)));
+	VerifyOrReturnError(bufSize >= sizeof("TENV-00000"), CHIP_ERROR_BUFFER_TOO_SMALL);
 
-	VerifyOrReturnError(written > 0, CHIP_ERROR_INTERNAL);
-	VerifyOrReturnError(static_cast<size_t>(written) < bufSize, CHIP_ERROR_BUFFER_TOO_SMALL);
+	char hardwareKey[sizeof("nrf52840:0000000000000000")];
+	const int keyLength = std::snprintf(hardwareKey, sizeof(hardwareKey), "nrf52840:%08lX%08lX",
+					    static_cast<unsigned long>(nrf_ficr_deviceid_get(NRF_FICR, 1)),
+					    static_cast<unsigned long>(nrf_ficr_deviceid_get(NRF_FICR, 0)));
+	VerifyOrReturnError(keyLength == static_cast<int>(sizeof(hardwareKey) - 1), CHIP_ERROR_INTERNAL);
+
+	uint8_t digest[chip::Crypto::kSHA256_Hash_Length];
+	ReturnErrorOnFailure(chip::Crypto::Hash_SHA256(
+		reinterpret_cast<const uint8_t *>(hardwareKey), static_cast<size_t>(keyLength), digest));
+
+	const auto suffix = static_cast<unsigned long>(sys_get_be64(digest) % 100000U);
+	const int written = std::snprintf(buf, bufSize, "TENV-%05lu", suffix);
+	VerifyOrReturnError(written == static_cast<int>(sizeof("TENV-00000") - 1), CHIP_ERROR_INTERNAL);
 
 	return CHIP_NO_ERROR;
 }
@@ -97,8 +103,5 @@ CHIP_ERROR TinyEnvConfigureRuntimeMatterIdentity()
 {
 	char serial[chip::DeviceLayer::ConfigurationManager::kMaxSerialNumberLength + 1];
 	ReturnErrorOnFailure(TinyEnvGetRuntimeSerialNumber(serial, sizeof(serial)));
-	ReturnErrorOnFailure(TinyEnvInstallRuntimeDeviceInstanceInfoProvider());
-	LOG_WRN("Matter runtime identity: serial=%s", serial);
-
-	return CHIP_NO_ERROR;
+	return TinyEnvInstallRuntimeDeviceInstanceInfoProvider();
 }

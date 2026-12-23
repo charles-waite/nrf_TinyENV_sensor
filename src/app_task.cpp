@@ -12,6 +12,7 @@
 #include "clusters/identify.h"
 #include "lib/core/CHIPError.h"
 #include "tinyenv_device_identity.h"
+#include "temperature_sharing.h"
 
 #include <app/server/Server.h>
 #include <app-common/zap-generated/attributes/Accessors.h>
@@ -72,7 +73,6 @@ namespace
 #define TINYENV_STATUS_LED_ENABLED 1
 #endif
 
-constexpr chip::EndpointId kTemperatureSensorEndpointId = 1;
 constexpr uint32_t kLedHeartbeatIntervalMs = 5000;
 constexpr uint32_t kLedHeartbeatOnMs = 200;
 constexpr bool kEnableHeartbeat = false;
@@ -96,7 +96,7 @@ constexpr uint8_t kVbatEnablePin = 14; /* P0.14 */
 constexpr uint8_t kVbatAdcChannelId = 0;
 constexpr uint8_t kVbatAdcInput = NRF_SAADC_AIN7; /* P0.31 / AIN7 */
 
-Nrf::Matter::IdentifyCluster sIdentifyCluster(kTemperatureSensorEndpointId);
+Nrf::Matter::IdentifyCluster sIdentifyCluster(AppTask::kTemperatureSensorEndpointId);
 
 #ifdef CONFIG_CHIP_ICD_UAT_SUPPORT
 #define UAT_BUTTON_MASK DK_BTN3_MSK
@@ -335,6 +335,9 @@ const char *ThreadRoleToString(otDeviceRole role)
 		return "unknown";
 	}
 }
+
+TemperatureSharing::Profile sTemperatureProfile;
+
 } /* namespace */
 
 void AppTask::ButtonEventHandler(Nrf::ButtonState state, Nrf::ButtonMask hasChanged)
@@ -388,10 +391,23 @@ CHIP_ERROR AppTask::Init()
 {
 	/* Initialize Matter stack */
 	Nrf::Matter::InitData initData;
-#if IS_ENABLED(CONFIG_TINYENV_RUNTIME_IDENTITY_PROVIDER)
 	initData.mPreServerInitClbk = TinyEnvConfigureRuntimeMatterIdentity;
-	initData.mPostServerInitClbk = TinyEnvInstallRuntimeDeviceInstanceInfoProvider;
+	initData.mPostServerInitClbk = []() -> CHIP_ERROR {
+#if !IS_ENABLED(CONFIG_CHIP_OTA_REQUESTOR)
+		// UF2 builds keep the cluster for version reporting but have no OTA
+		// requestor to transition UpdateState from Unknown to Idle.
+		using namespace Clusters::OtaSoftwareUpdateRequestor;
+		const auto progressStatus = Attributes::UpdateStateProgress::Set(chip::kRootEndpointId,
+			app::DataModel::NullNullable);
+		const auto stateStatus = Attributes::UpdateState::Set(chip::kRootEndpointId, OTAUpdateStateEnum::kIdle);
+		if (progressStatus != Protocols::InteractionModel::Status::Success ||
+		    stateStatus != Protocols::InteractionModel::Status::Success) {
+			LOG_ERR("Could not initialize disabled OTA requestor attributes");
+		}
 #endif
+		// Nordic's server setup installs its own provider after the pre-init hook.
+		return TinyEnvInstallRuntimeDeviceInstanceInfoProvider();
+	};
 	ReturnErrorOnFailure(Nrf::Matter::PrepareServer(initData));
 	DiagOnBoot();
 
@@ -459,7 +475,19 @@ CHIP_ERROR AppTask::Init()
 	}
 #endif
 
-	return Nrf::Matter::StartServer();
+	ReturnErrorOnFailure(Nrf::Matter::StartServer());
+	return DeviceLayer::PlatformMgr().ScheduleWork([](intptr_t) {
+		using TemperatureSharing::BootPolicy;
+		constexpr auto policy = IS_ENABLED(CONFIG_TINYENV_MMWS_COMPATIBLE) ? BootPolicy::DefaultOn :
+			(IS_ENABLED(CONFIG_TINYENV_DIAGNOSTIC_MODE) ? BootPolicy::Preserve : BootPolicy::DefaultOff);
+		const auto error = sTemperatureProfile.Start(kTemperatureSensorEndpointId,
+			policy, [](FabricIndex index, CHIP_ERROR result) {
+				LOG_WRN("Temperature sharing profile, fabric %u: %s", unsigned(index), result.AsString());
+			});
+		if (error != CHIP_NO_ERROR) {
+			LOG_ERR("Could not start temperature sharing profile: %s", error.AsString());
+		}
+	}, 0);
 }
 
 CHIP_ERROR AppTask::StartApp()

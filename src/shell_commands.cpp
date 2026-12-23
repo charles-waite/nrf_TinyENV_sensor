@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
  */
 
-#include <app/server/Server.h>
+#include "app_task.h"
+#include "temperature_sharing.h"
 
 #include <errno.h>
 #include <zephyr/kernel.h>
@@ -12,6 +13,49 @@
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/reboot.h>
+
+static int cmd_temp_share(const struct shell *shell, size_t argc, char **argv)
+{
+	auto action = TemperatureSharing::Action::Status;
+	chip::FabricIndex fabric = chip::kUndefinedFabricIndex;
+	if (argc != 1 && (argc != 3 || !TemperatureSharing::ParseChange(argv[1], argv[2], action, fabric))) {
+		shell_error(shell, "Use: temp_share | temp_share on <fabric-index> | temp_share off <fabric-index>");
+		return -EINVAL;
+	}
+
+	const auto err = chip::DeviceLayer::SystemLayer().ScheduleLambda([shell, action, fabric]() {
+		const auto report = [shell, action](chip::FabricIndex index) {
+			bool enabled;
+			const auto result = TemperatureSharing::ApplyOverride(action, index, AppTask::kTemperatureSensorEndpointId, enabled);
+			if (result != CHIP_NO_ERROR) {
+				shell_error(shell, "Temperature sharing on fabric %u: %s", unsigned(index), result.AsString());
+				return;
+			}
+			shell_print(shell, "Temperature sharing on fabric %u: %s", unsigned(index), enabled ? "on" : "off");
+		};
+
+		if (action != TemperatureSharing::Action::Status) {
+			report(fabric);
+			return;
+		}
+		const auto &fabrics = chip::Server::GetInstance().GetFabricTable();
+		if (fabrics.FabricCount() == 0) {
+			shell_print(shell, "No commissioned fabrics");
+		}
+		for (const auto &entry : fabrics) {
+			shell_print(shell, "Fabric %u vendor ID 0x%04x", unsigned(entry.GetFabricIndex()),
+				    unsigned(entry.GetVendorId()));
+			report(entry.GetFabricIndex());
+		}
+	});
+	if (err != CHIP_NO_ERROR) {
+		shell_error(shell, "Unable to schedule temperature sharing: %s", err.AsString());
+		return -EIO;
+	}
+	return 0;
+}
+
+SHELL_CMD_REGISTER(temp_share, NULL, "Temperature sharing. Usage: temp_share [on|off <fabric-index>]", cmd_temp_share);
 
 static int cmd_decom(const struct shell *shell, size_t argc, char **argv)
 {

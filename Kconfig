@@ -25,6 +25,24 @@ config CHIP_ICD_SIT_SLOW_POLL_LIMIT
 config CHIP_ICD_REPORT_ON_ACTIVE_MODE
 	default y
 
+config CHIP_DEVICE_SERIAL_NUMBER
+	string
+	depends on CHIP
+	default "" if !CHIP_FACTORY_DATA_BUILD
+
+# Use Zephyr's application version without the build tweak suffix.
+config CHIP_DEVICE_SOFTWARE_VERSION_STRING
+	string
+	depends on CHIP
+	default "$(APPVERSION)"
+
+config TINYENV_MMWS_COMPATIBLE
+	bool "Mini Matter Weather Station compatible firmware"
+	default n
+	help
+	  Enable read-only temperature sharing on every commissioned Matter fabric.
+	  This profile is for an explicit firmware choice.
+
 # Application logging verbosity gate
 config TINYENV_VERBOSE_LOGS
 	bool "Enable verbose TinyENV nRF sensor logs"
@@ -48,13 +66,6 @@ config TINYENV_WIPE_SETTINGS_ON_BOOT
 	help
 	  One-shot recovery mode for UF2-only boards. Erases the settings
 	  partition at boot, logs the result, and parks instead of starting Matter.
-
-config TINYENV_RUNTIME_IDENTITY_PROVIDER
-	bool "Use runtime Matter identity provider"
-	default y
-	help
-	  Derive Matter serial/RDI values from nRF FICR at runtime. Disable only
-	  for bring-up isolation when testing Matter/OpenThread initialization.
 
 config TINYENV_POST_COMMISSION_THREAD_TX_POWER_DBM
 	int "Thread TX power after commissioning (dBm)"
